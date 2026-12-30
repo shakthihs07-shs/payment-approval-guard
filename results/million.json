@@ -1,0 +1,34 @@
+{
+ "honestPayments": 1000000,
+ "companies": 2000,
+ "days": 30,
+ "seconds": 122,
+ "workers": 10,
+ "msPerDecision": 0.464,
+ "forged": 1113,
+ "forgedReleased": 0,
+ "logsOk": true,
+ "limits": [
+  {
+   "euros": 10000,
+   "payments": 200000,
+   "secondChecker": 14112,
+   "share": 7.06,
+   "wronglyBlocked": 0
+  },
+  {
+   "euros": 25000,
+   "payments": 1000000,
+   "secondChecker": 37366,
+   "share": 3.74,
+   "wronglyBlocked": 0
+  },
+  {
+   "euros": 100000,
+   "payments": 200000,
+   "secondChecker": 340,
+   "share": 0.17,
+   "wronglyBlocked": 0
+  }
+ ]
+}

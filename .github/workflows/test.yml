@@ -1,0 +1,19 @@
+name: test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test
+      - run: node src/million.mjs 40000
+      - name: Attack the running application
+        run: |
+          node src/run.mjs &
+          sleep 12
+          node src/live-check.mjs

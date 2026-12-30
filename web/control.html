@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Control room | Payment Approval Guard</title><link rel="icon" href="data:image/svg+xml,"><link rel="stylesheet" href="style.css"><script type="module" src="control.js"></script></head>
+<body><header><div><strong>Payment Approval Guard</strong><nav aria-label="Screens"><a href="http://127.0.0.1:8100/" aria-current="page">Control room</a><a href="http://127.0.0.1:8102/">Bank portal</a><a href="http://127.0.0.1:8110/">Approval app</a></nav></div></header>
+<main>
+<h1>Two banks, one attack</h1>
+<p class="soft" id="lead">Both fictional banks run the same software and receive the same payments. Only the second one has the guard. The attacker already controls both databases.</p>
+<p class="note" id="message" role="status" hidden></p>
+<div class="two">
+<section><h2>Bank without the guard</h2><div class="big red" id="stolenA">€0.00</div><p>stolen</p><dl><dt>Honest payments</dt><dd id="honestA"></dd><dt>Payments made</dt><dd id="nA"></dd></dl></section>
+<section><h2>Bank with the guard <span class="tag" id="up"></span></h2><div class="big green" id="stolenB">€0.00</div><p>stolen</p><dl><dt>Honest payments</dt><dd id="honestB"></dd><dt>Payments made</dt><dd id="nB"></dd><dt>Stopped by the guard</dt><dd id="stopped"></dd><dt>Refused by the payment rail</dt><dd id="refused"></dd><dt>Waiting for a second checker</dt><dd id="held"></dd></dl></section>
+</div>
+<section><h2>Money stolen over time</h2><div id="chart"></div></section>
+<section id="attackbox"><h2>Start an attack on both banks</h2><div class="attacks" id="attacks"></div>
+<div class="row" id="tools"><button class="plain" id="repair">Repair both banks</button><button class="plain" id="power">Switch the guard off</button><button class="plain" id="check">Check the guard's log</button></div></section>
+<section id="requestbox" hidden><h2>New approvers waiting for two officers</h2><p class="soft">Compare the code with the one in the approval app. This screen plays both officers.</p><div id="requests"></div></section>
+<section><h2>What the guard decided</h2><div class="scroll"><table><thead><tr><th>Time</th><th>Decision</th><th>Customer</th><th>Recipient</th><th class="num">Amount</th><th>Why</th></tr></thead><tbody id="events"></tbody></table></div></section>
+</main></body></html>

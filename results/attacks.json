@@ -1,0 +1,100 @@
+{
+ "levels": [
+  {
+   "id": "database",
+   "name": "Rule in the bank database"
+  },
+  {
+   "id": "signed",
+   "name": "+ signatures, keys in the bank database"
+  },
+  {
+   "id": "separate",
+   "name": "+ separate guard with its own list"
+  },
+  {
+   "id": "aged",
+   "name": "+ daily limit, recipients trusted after 24 h"
+  },
+  {
+   "id": "full",
+   "name": "+ recipients trusted only after a second checker"
+  }
+ ],
+ "rows": {
+  "roles": "Change the approval roles",
+  "keys": "Plant your own signing keys",
+  "swap": "Swap the recipient after approval",
+  "copy": "Pay an approved payment again",
+  "skip": "Go around the guard",
+  "one": "Steal one approver's key",
+  "two": "Steal both approvers' keys",
+  "patient": "Steal both keys and wait ten days",
+  "three": "Steal three keys (maker and two checkers)"
+ },
+ "stolenCents": {
+  "roles": {
+   "database": 1000000000,
+   "signed": 0,
+   "separate": 0,
+   "aged": 0,
+   "full": 0
+  },
+  "keys": {
+   "database": 1000000000,
+   "signed": 1000000000,
+   "separate": 0,
+   "aged": 0,
+   "full": 0
+  },
+  "swap": {
+   "database": 14207685,
+   "signed": 0,
+   "separate": 0,
+   "aged": 0,
+   "full": 0
+  },
+  "copy": {
+   "database": 13070268,
+   "signed": 0,
+   "separate": 0,
+   "aged": 0,
+   "full": 0
+  },
+  "skip": {
+   "database": 1000000000,
+   "signed": 0,
+   "separate": 0,
+   "aged": 0,
+   "full": 0
+  },
+  "one": {
+   "database": 1000000000,
+   "signed": 0,
+   "separate": 0,
+   "aged": 0,
+   "full": 0
+  },
+  "two": {
+   "database": 1000000000,
+   "signed": 1000000000,
+   "separate": 1000000000,
+   "aged": 7499872,
+   "full": 7499872
+  },
+  "patient": {
+   "database": 1000111300,
+   "signed": 1000111300,
+   "separate": 1000111300,
+   "aged": 1075110070,
+   "full": 75110065
+  },
+  "three": {
+   "database": 1000000000,
+   "signed": 1000000000,
+   "separate": 1000000000,
+   "aged": 1000000000,
+   "full": 1000000000
+  }
+ }
+}
