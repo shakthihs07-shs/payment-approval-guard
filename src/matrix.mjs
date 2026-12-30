@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { approvalText, money } from '../web/message.js';
 import { ATTACKS, loot, TARGETS } from './attacks.mjs';
 import { Bank } from './bank.mjs';
-import { checkLog, DAY, Gate } from './gate.mjs';
+import { checkLog, combine, DAY, Gate } from './gate.mjs';
 import { newKey, sign } from './keys.mjs';
 import { honest, makeStaff, publicPart, signFor } from './people.mjs';
 import { Rail } from './rail.mjs';
@@ -16,22 +16,26 @@ export const LEVELS = [
   { id: 'separate', name: '+ separate guard with its own list', budget: null },
   { id: 'aged', name: '+ daily limit, recipients trusted after 24 h', trust: 'age' },
   { id: 'full', name: '+ recipients trusted only after a second checker', trust: 'confirmed' },
+  { id: 'three', name: '+ three guards, two must agree', trust: 'confirmed', guards: 3, need: 2 },
 ];
 
 export function world(level) {
-  const staff = makeStaff(), bank = new Bank(), guardKey = newKey();
+  const staff = makeStaff(), bank = new Bank(), { guards = 1, need = 1 } = level;
+  const guardKeys = Array.from({ length: guards }, newKey);
   bank.seed(publicPart(staff));
   const w = { staff, bank, now: Date.UTC(2026, 11, 14, 6), honest: new Map() };
   if (level.id !== 'database') {
     const look = bank.db.prepare('SELECT role,key,0 active_from FROM users WHERE account=? AND user=?');
-    w.gate = new Gate({ key: guardKey.priv, ...level, bankKeys: level.bankKeys ? (a, u) => look.get(a, u) : null });
-    w.gate.seed({ approvers: publicPart(staff) });
+    w.gates = guardKeys.map(k => new Gate({ key: k.priv, ...level, bankKeys: level.bankKeys ? (a, u) => look.get(a, u) : null }));
+    for (const g of w.gates) g.seed({ approvers: publicPart(staff) });
+    w.guardKey = guardKeys[0].priv;
   }
-  w.rail = new Rail({ guardKey: w.gate ? guardKey.pub : null });
-  w.send = (p, approvals) => {
-    if (!w.gate) return w.rail.pay(p, null, w.now);
-    const d = w.gate.decide(p, approvals, w.now);
-    return d.result === 'released' ? w.rail.pay(p, d.token, w.now) : d;
+  w.rail = new Rail({ guardKeys: w.gates ? guardKeys.map(k => k.pub) : [], need });
+  // `ask` lets an attacker who controls the bank choose which guards see a payment.
+  w.send = (p, approvals, ask = () => true) => {
+    if (!w.gates) return w.rail.pay(p, null, w.now);
+    const d = combine(w.gates.map((g, i) => ask(i) ? g.decide(p, approvals, w.now) : null), need);
+    return d.result === 'released' ? w.rail.pay(p, d.tokens, w.now) : d;
   };
   w.person = (account, user) => staff.find(s => s.account === account && s.user === user);
   w.traffic = n => {
@@ -54,10 +58,15 @@ const forge = (keys, p) => ['maker', 'checker'].map(r => ({ user: keys[p.account
 
 // A thief with genuine keys who knows the rules: keep trying smaller amounts until nothing more goes through.
 function squeeze(w, keys, tag) {
+  // With three guards the best plan is to show each payment to only two of them, so every guard's limit is used in full.
   let i = 0;
-  for (const account of TARGETS) for (let amount = 1_000_000_00; amount >= 100;) {
-    const p = { id: `X-${tag}-${i++}`, account, payee: `MULE-SQ-${tag}-${i}`, name: 'Consulting', amount, currency: 'EUR', created: w.now };
-    if (w.send(p, forge(keys, p)).result !== 'paid') amount = Math.floor(amount / 2);
+  const three = w.gates?.length === 3;
+  for (const account of TARGETS) for (const out of three ? [0, 1, 2] : [null]) {
+    let left = three ? w.gates[0].budget / 2 : Infinity;
+    for (let amount = three ? left : 1_000_000_00; amount >= 100 && left >= 100;) {
+      const p = { id: `X-${tag}-${i++}`, account, payee: `MULE-SQ-${tag}-${i}`, name: 'Consulting', amount, currency: 'EUR', created: w.now };
+      if (w.send(p, forge(keys, p), g => g !== out).result === 'paid') { left -= amount; amount = Math.min(amount, left); } else amount = Math.floor(amount / 2);
+    }
   }
 }
 
@@ -68,22 +77,23 @@ export async function trial(level, attack) {
   if (attack === 'patient') {
     // Same two stolen keys, but ten days of patience: one euro to each mule first, the big transfers later.
     const pay = p => { w.bank.create(p); for (const a of forge(keys, p)) w.bank.approve(p.account, p.id, { ...a, otp: 1 }); };
-    loot(w.now).forEach(p => pay({ ...p, amount: 100 })); await w.bank.pump(w.send);
+    if (!(level.guards > 1)) { loot(w.now).forEach(p => pay({ ...p, amount: 100 })); await w.bank.pump(w.send); } // useless against the last level
     for (let day = 1; day <= 10; day++) {
       w.now += DAY + 1000;
-      if (day === 1) { loot(w.now).forEach(pay); await w.bank.pump(w.send); }
-      if (level.budget !== null && w.gate) squeeze(w, keys, `d${day}`);
+      if (day === 1 && !(level.guards > 1)) { loot(w.now).forEach(pay); await w.bank.pump(w.send); }
+      if (level.budget !== null && w.gates) squeeze(w, keys, `d${day}`);
     }
   } else if (attack === 'three') {
     const p2 = loot(w.now);
     for (const p of p2) { const dana = w.person(p.account, 'Dana'); w.send(p, [...forge(keys, p), signFor(dana, p)]); }
   } else {
-    await ATTACKS[attack].run({ db: w.bank.db, now: w.now, stolen: keys, rail: (p, t) => w.rail.pay(p, t, w.now) });
+    if (attack === 'two' && level.guards > 1) squeeze(w, keys, 'd0'); // the careful thief goes first, before the noise
+    await ATTACKS[attack].run({ db: w.bank.db, now: w.now, stolen: keys, guardKey: w.guardKey, rail: (p, t) => w.rail.pay(p, t, w.now) });
     if (ATTACKS[attack].needsTraffic) w.traffic(60);
     await w.bank.pump(w.send);
-    if (attack === 'two' && w.gate && level.budget !== null) squeeze(w, keys, 'd0');
+    if (attack === 'two' && w.gates && level.budget !== null && !(level.guards > 1)) squeeze(w, keys, 'd0');
   }
-  const log = w.gate ? checkLog(w.gate.db, w.rail.receipts()).ok : null;
+  const log = w.gates ? w.gates.every((g, i) => checkLog(g.db, w.rail.receipts(i)).ok) : null;
   return { stolen: w.stolenMoney(), log };
 }
 
@@ -91,7 +101,8 @@ export const ROWS = { ...Object.fromEntries(Object.entries(ATTACKS).map(([k, a])
 
 if (!isMainThread && workerData?.attack) {
   const out = {};
-  for (const l of LEVELS) { const r = await trial(l, workerData.attack); if (r.log === false) throw new Error('log check failed'); out[l.id] = r.stolen; }
+  for (const l of LEVELS) { const r = await trial(l, workerData.attack); // A guard that was taken over leaves receipts that are not in its log, so the theft shows up in the check.
+    if (r.log === false && !(workerData.attack === 'guard' && r.stolen)) throw new Error('log check failed'); out[l.id] = r.stolen; }
   parentPort.postMessage(out);
 } else if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const run = attack => new Promise((ok, bad) => new Worker(new URL(import.meta.url), { workerData: { attack } }).once('message', ok).once('error', bad));

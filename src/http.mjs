@@ -1,8 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { Agent, createServer, request } from 'node:http';
 
-export const PORTS = { control: 8100, bankA: 8101, bankB: 8102, gate: 8110, rail: 8120 };
-const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', json: 'application/json' };
+export const PORTS = { control: 8100, bankA: 8101, bankB: 8102, guard1: 8110, guard2: 8111, guard3: 8112, rail: 8120 };
+export const GUARDS = ['guard1', 'guard2', 'guard3'];
+const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', json: 'application/json', svg: 'image/svg+xml' };
 const WEB = new URL('../web/', import.meta.url);
 
 // Small local server. Only this computer can reach it, and other websites cannot send orders to it.

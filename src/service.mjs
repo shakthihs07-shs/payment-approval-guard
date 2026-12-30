@@ -1,10 +1,10 @@
-// One process per service: node src/service.mjs rail|gate|bankA|bankB|people
+// One process per service: node src/service.mjs rail|guard1|guard2|guard3|bankA|bankB|people
 import { createPrivateKey } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { approvalText } from '../web/message.js';
 import { Bank } from './bank.mjs';
-import { checkLog, Gate } from './gate.mjs';
-import { call, every, PORTS, refuse, serve } from './http.mjs';
+import { checkLog, combine, Gate } from './gate.mjs';
+import { call, every, GUARDS, PORTS, refuse, serve } from './http.mjs';
 import { fingerprint, verify } from './keys.mjs';
 import { COMPANIES, honest, signFor, YOU } from './people.mjs';
 import { Rail } from './rail.mjs';
@@ -16,23 +16,23 @@ process.on('disconnect', () => process.exit()); // never outlive the program tha
 
 const services = {
   rail() {
-    const { pub } = read('guard-public.json');
-    const rails = { a: new Rail({ file: 'run/rail-a.db' }), b: new Rail({ file: 'run/rail-b.db', guardKey: pub }) };
+    const { pubs } = read('guard-public.json');
+    const rails = { a: new Rail({ file: 'run/rail-a.db' }), b: new Rail({ file: 'run/rail-b.db', guardKeys: pubs, need: 2 }) };
     // The word MULE and copied numbers are markers of this lab, used only for counting. The guard never looks at them.
     const stats = Object.fromEntries(Object.entries(rails).map(([k, r]) => [k, r.db.prepare("SELECT coalesce(sum(CASE WHEN bad THEN amount END),0) stolen, coalesce(sum(CASE WHEN NOT bad THEN amount END),0) honest, coalesce(sum(bad),0) stolenCount, count(*) n FROM (SELECT amount,(payee GLOB 'MULE*' OR id GLOB 'C*') bad FROM paid)")]));
     const refused = { n: 0, last: 0 };
     serve(PORTS.rail, {
-      'POST /a/pay': b => rails.a.pay(b.payment, b.token),
-      'POST /b/pay': b => { const r = rails.b.pay(b.payment, b.token); if (r.result !== 'paid') { refused.n++; refused.last = Date.now(); } return r; },
+      'POST /a/pay': b => rails.a.pay(b.payment, null),
+      'POST /b/pay': b => { const r = rails.b.pay(b.payment, b.tokens); if (r.result !== 'paid') { refused.n++; refused.last = Date.now(); } return r; },
       'GET /stats': () => ({ a: stats.a.get(), b: stats.b.get(), refused }),
-      'GET /receipts': () => rails.b.receipts(),
+      'GET /receipts': (_, q) => rails.b.receipts(Number(q.get('guard'))),
     });
   },
 
-  gate() {
-    const key = unlock(read('guard/guard.json')).priv;
-    const gate = new Gate({ file: 'run/guard/guard.db', key, cooldown: 20_000 }); // shortcut: 20 s waiting period for the demo, use a day or more for real
-    if (!gate.db.prepare('SELECT 1 x FROM approvers LIMIT 1').get()) gate.seed(read('guard/seed.json'));
+  guard(me) {
+    const number = GUARDS.indexOf(me), key = unlock(read(`${me}/key.json`)).priv;
+    const gate = new Gate({ file: `run/${me}/guard.db`, key, cooldown: 20_000 }); // shortcut: 20 s waiting period for the demo, use a day or more for real
+    if (!gate.db.prepare('SELECT 1 x FROM approvers LIMIT 1').get()) gate.seed(read(`${me}/seed.json`));
     const requests = new Map();
     let known = '';
     every(1000, async () => {
@@ -43,13 +43,13 @@ const services = {
       const good = approvals.filter(a => { const k = gate.approver(p.account, a.user); return k && k.role === a.role && k.active_from <= Date.now() && verify(k.key, approvalText(a.role, p), a.sig); });
       return { ...p, signed: good.map(a => ({ user: a.user, role: a.role })) };
     });
-    serve(PORTS.gate, {
+    serve(PORTS[me], {
       'POST /decide': b => gate.decide(b.payment, b.approvals),
       'GET /events': () => ({ drift: known ? known.split('; ').length : 0,
         events: gate.db.prepare('SELECT seq,at,kind,data FROM log ORDER BY seq DESC LIMIT 60').all().map(e => ({ ...e, data: JSON.parse(e.data) })),
         counts: Object.fromEntries(gate.db.prepare('SELECT kind,count(*) n FROM log GROUP BY kind').all().map(r => [r.kind, r.n])) }),
       'GET /first': (_, q) => gate.db.prepare(`SELECT at,kind,data FROM log WHERE at>=? AND (kind='roles changed at the bank' OR (kind IN ('blocked','held') AND (data LIKE '%"MULE%' OR data LIKE '{"id":"C%'))) ORDER BY seq LIMIT 1`).get(Number(q.get('since')) || 0) ?? {},
-      'GET /check': async () => checkLog(gate.db, await call(PORTS.rail, '/receipts')),
+      'GET /check': async () => checkLog(gate.db, await call(PORTS.rail, `/receipts?guard=${number}`)),
       'GET /open': async (_, q) => openFor(q.get('account') ?? ''),
       'GET /me': (_, q) => { const a = gate.approver(q.get('account') ?? '', q.get('user') ?? ''); return a ? { role: a.role, key: a.key, activeFrom: a.active_from } : {}; },
       'POST /sign': async b => {
@@ -68,8 +68,19 @@ const services = {
         return { code };
       },
       'GET /requests': () => [...requests].map(([code, r]) => ({ code, ...r })),
-      'POST /enrol': async b => { const r = requests.get(b.code) ?? refuse('No such request.'), out = gate.enrol(r, b.sigs); if (!out.ok) refuse(out.reason); requests.delete(b.code); await call(PORTS.bankB, '/users', r); return out; },
-    }, { '/': 'approve.html', '/approve.js': 'approve.js', '/message.js': 'message.js', '/ui.js': 'ui.js', '/style.css': 'style.css' });
+      // Every guard checks the two officers itself and keeps its own list.
+      'POST /enrol': b => { const out = gate.enrol(b.request, b.sigs); if (!out.ok) refuse(out.reason); requests.delete(fingerprint(b.request.key)); return out; },
+      // Everything this guard stopped in a period, for the incident report.
+      'GET /incident': (_, q) => {
+        const span = [Number(q.get('from')) || 0, Number(q.get('to')) || Date.now()];
+        const rows = gate.db.prepare("SELECT at,kind,data FROM log WHERE at BETWEEN ? AND ? AND kind IN ('blocked','held') ORDER BY seq").all(...span).map(x => ({ ...x, ...JSON.parse(x.data) }));
+        const group = f => Object.entries(rows.reduce((m, x) => ({ ...m, [f(x)]: (m[f(x)] ?? 0) + 1 }), {})).sort((a, b) => b[1] - a[1]);
+        const first = new Map(rows.map(x => [`${x.account}/${x.id}`, x]));
+        return { orders: first.size, cents: [...first.values()].reduce((n, x) => n + x.amount, 0), recipients: new Set(rows.map(x => x.payee)).size,
+          customers: group(x => x.account), reasons: group(x => x.reason), firstAt: rows[0]?.at ?? null, lastAt: rows.at(-1)?.at ?? null,
+          roles: gate.db.prepare("SELECT at,data FROM log WHERE at BETWEEN ? AND ? AND kind='roles changed at the bank' ORDER BY seq LIMIT 3").all(...span).map(x => ({ at: x.at, changes: JSON.parse(x.data).changes })) };
+      },
+    }, { '/': 'approve.html', '/approve.js': 'approve.js', '/lines.svg': 'lines.svg', '/message.js': 'message.js', '/ui.js': 'ui.js', '/style.css': 'style.css' });
   },
 
   bank(which) {
@@ -77,10 +88,10 @@ const services = {
     if (!bank.db.prepare('SELECT 1 x FROM users LIMIT 1').get()) bank.seed(read('roles.json'));
     const send = async (payment, approvals) => {
       try {
-        let token = null;
-        if (guarded) { const d = await call(PORTS.gate, '/decide', { payment, approvals }); if (d.result !== 'released') return d; token = d.token; }
-        return await call(PORTS.rail, guarded ? '/b/pay' : '/a/pay', { payment, token });
-      } catch (e) { if (e.status) throw e; return { result: 'retry' }; } // guard or rail not reachable: nothing moves, try again
+        if (!guarded) return await call(PORTS.rail, '/a/pay', { payment });
+        const d = combine(await Promise.all(GUARDS.map(g => call(PORTS[g], '/decide', { payment, approvals }).catch(() => null))), 2);
+        return d.result === 'released' ? await call(PORTS.rail, '/b/pay', { payment, tokens: d.tokens }) : d;
+      } catch (e) { if (e.status) throw e; return { result: 'retry' }; } // rail not reachable: nothing moves, try again
     };
     every(300, () => bank.pump(send, 500));
     const list = where => bank.db.prepare(`SELECT id,account,payee,name,amount,currency,created,status,reason FROM payments ${where}`);
@@ -101,7 +112,7 @@ const services = {
         try { bank.create(p); } catch { refuse('Please check the account number, name and amount.'); }
         return { id: p.id };
       },
-    }, { '/': 'bank.html', '/bank.js': 'bank.js', '/message.js': 'message.js', '/ui.js': 'ui.js', '/style.css': 'style.css' });
+    }, { '/': 'bank.html', '/bank.js': 'bank.js', '/lines.svg': 'lines.svg', '/message.js': 'message.js', '/ui.js': 'ui.js', '/style.css': 'style.css' });
   },
 
   people() {
@@ -129,4 +140,4 @@ const services = {
     });
   },
 };
-name.startsWith('bank') ? services.bank(name) : services[name]();
+services[name.replace(/\d|[AB]$/, '')](name);

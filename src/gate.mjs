@@ -27,7 +27,7 @@ export class Gate {
     const q = s => this.db.prepare(s);
     this.q = {
       approver: q('SELECT role,key,active_from FROM approvers WHERE account=? AND user=?'),
-      seen: q('SELECT l.seq,l.hash,l.data FROM released r JOIN log l ON l.seq=r.seq WHERE r.account=? AND r.id=?'),
+      seen: q('SELECT l.seq,l.hash,l.data,r.confirmed FROM released r JOIN log l ON l.seq=r.seq WHERE r.account=? AND r.id=?'),
       confirmed: q('SELECT 1 x FROM released WHERE account=? AND payee=? AND confirmed=1 LIMIT 1'),
       aged: q('SELECT 1 x FROM released WHERE account=? AND payee=? AND confirmed IN (0,1) AND at<=? LIMIT 1'),
       spent: q('SELECT coalesce(sum(counted),0) n FROM released WHERE account=? AND at>? AND counted>0'),
@@ -81,6 +81,7 @@ export class Gate {
     const old = this.q.seen.get(p.account, p.id);
     if (old) {
       if (JSON.stringify(JSON.parse(old.data).payment) !== JSON.stringify(FIELDS.map(f => p[f]))) return block('payment number was already used');
+      if (checkers.size >= 2 && !old.confirmed) this.db.prepare('UPDATE released SET confirmed=1,counted=0 WHERE account=? AND id=?').run(p.account, p.id);
       return { result: 'released', token: { seq: old.seq, head: old.hash, sig: sign(this.key, releaseText(p, old.seq, old.hash)) } };
     }
 
@@ -133,6 +134,17 @@ export class Gate {
     }
     return out;
   }
+}
+
+// Several guards, each with its own key, list and log. A payment needs `need` of them to agree.
+// `answers` holds one entry per guard: its decision, or null when it cannot be reached.
+export function combine(answers, need) {
+  const tokens = answers.flatMap((a, guard) => a?.result === 'released' ? [{ guard, ...a.token }] : []);
+  if (tokens.length >= need) return { result: 'released', tokens };
+  if (answers.filter(Boolean).length < need) return { result: 'retry', reason: 'too few guards can be reached' };
+  const no = answers.find(a => a?.result === 'held') ?? answers.find(a => a?.result === 'blocked');
+  // One guard may be missing while another still says yes: wait for it instead of refusing the payment.
+  return tokens.length && answers.includes(null) && no.result !== 'held' ? { result: 'retry', reason: 'waiting for another guard' } : { result: no.result, reason: no.reason };
 }
 
 // Recompute the whole log and compare it with what the payment rail received with each release.

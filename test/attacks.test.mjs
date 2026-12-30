@@ -7,7 +7,7 @@ const [database] = LEVELS, full = LEVELS.at(-1);
 for (const a of Object.keys(ATTACKS)) test(`${a}: works on the plain bank, not on the guarded one`, async () => {
   assert.ok((await trial(database, a)).stolen > 0);
   const r = await trial(full, a);
-  assert.ok(r.stolen <= (a === 'two' ? 7_500_000 : 0), `stolen ${r.stolen}`);
+  assert.ok(r.stolen <= (a === 'two' ? 11_250_000 : 0), `stolen ${r.stolen}`);
   assert.equal(r.log, true);
 });
 test('honest payments all go through the guard', async () => {

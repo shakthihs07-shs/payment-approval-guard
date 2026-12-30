@@ -32,17 +32,19 @@ async function show() {
   const list = (await api(`/open?account=${encodeURIComponent(ACCOUNT)}`)).filter(p => !p.signed.some(s => s.user === me.user) && (me.role === 'maker' ? !p.signed.some(s => s.role === 'maker') : p.signed.some(s => s.role === 'maker')));
   const ready = wait !== null && wait <= 0, sum = JSON.stringify([me.user, ready, list]);
   if (sum === shown) return; shown = sum;
-  $('list').replaceChildren(...(list.length ? [el('div', { className: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, ...['Time', 'Recipient', 'Account number', 'Amount', 'Already signed', ''].map(t => el('th', { textContent: t })))), el('tbody', {}, ...list.map(p => {
-    const b = el('button', { textContent: 'Sign', disabled: !ready });
+  $('list').className = list.length ? 'slips' : '';
+  $('list').replaceChildren(...(list.length ? list.map(p => {
+    const b = el('button', { textContent: `Sign as ${me.role}`, disabled: !ready });
     b.setAttribute('aria-label', `Sign ${money(p.amount)} to ${p.name}`);
     b.onclick = attempt(async () => {
       b.disabled = true;
       try {
-        const sig = b64(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, me.priv, new TextEncoder().encode(approvalText(me.role, p)))); // signs exactly the row on screen
+        const sig = b64(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, me.priv, new TextEncoder().encode(approvalText(me.role, p)))); // signs exactly what this slip shows
         await api('/sign', { account: p.account, id: p.id, user: me.user, sig }); say(`Signed: ${money(p.amount)} to ${p.name}.`, 'ok');
       } finally { shown = ''; await show(); }
     });
-    return el('tr', {}, el('td', { textContent: time(p.created) }), el('td', { textContent: p.name }), el('td', { textContent: p.payee }), el('td', { textContent: money(p.amount) }), el('td', { textContent: p.signed.map(s => `${s.user} (${s.role})`).join(', ') || 'nobody yet' }), el('td', {}, b));
-  }))))] : ['Nothing to sign right now.']));
+    const line = role => el('div', { className: 'sig' }, ...p.signed.filter(x => x.role === role).map(x => el('b', { textContent: x.user })), role === 'maker' ? 'Maker' : 'Checker');
+    return el('article', { className: 'slip' }, el('div', { className: 'amount', textContent: money(p.amount) }), el('p', {}, el('strong', { textContent: p.name }), el('br'), p.payee, el('br'), el('span', { className: 'soft', textContent: `Prepared ${time(p.created)}` })), el('div', { className: 'sigs' }, line('maker'), line('checker')), b);
+  }) : ['Nothing to sign right now.']));
 }
 await load(); poll(1500, show);
