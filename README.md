@@ -4,7 +4,7 @@
 
 In December 2026, about ₹92.54 crore (roughly $11 million) left the corporate payment platform of an Indian bank in 1,113 transfers. According to police statements reported in the press, the attackers did not break the two-person rule. They changed it in the database: new user, new roles, no one-time code.
 
-I rebuilt that attack against two fictional banks and tested what stops it. You can start the attacks yourself and watch both banks live.
+This project replays that attack against two fictional banks and measures what stops it. You can start the attacks yourself and watch both banks live.
 
 ![Control room: attack payments flow to the thief at the first bank and are stopped by three guards at the second](docs/control-room.png)
 
@@ -64,9 +64,9 @@ Every attack starts after the attacker already controls the bank's database. The
 
 "Swap" and "pay again" depend on how many honest payments are around, so those two amounts change slightly between runs. The two rows with stolen keys assume a thief who knows the rules and always goes right up to the limit.
 
-**What I learned:**
+**Takeaways:**
 - **Signatures alone are not enough.** If the list of keys sits in the same database, the attacker just adds a key.
-- **My first daily limit had a hole.** It trusted any recipient 24 hours after the first payment. A patient thief sends one euro, waits a day and takes everything. Now a recipient is trusted only after a second checker signed.
+- **The first daily limit had a hole.** It trusted any recipient 24 hours after the first payment. A patient thief sends one euro, waits a day and takes everything. Now a recipient is trusted only after a second checker signed.
 - **The guard itself was a weak point.** Whoever took over the single guard could take everything. That is why there are now three.
 - **Three guards have a price.** A careful thief with two genuine keys shows each payment to only two guards, uses all three limits and gets one and a half times as much.
 - **There is a clear limit.** Whoever steals three genuine keys can still take everything.
@@ -93,8 +93,8 @@ The payments are invented: 2,000 companies, 30 days, 5% one-time recipients. A r
 ## What went wrong while building it
 
 - A lost connection right after a release would have left an honest payment stuck. The guards now repeat the same release, and the rail still pays each number once.
-- A person added in the approval app was known to the guards but not to the bank, so a fully signed payment never moved. I found this only by using the app by hand.
-- In my first test with three guards, the simulated thief was too simple and the result looked better than it is. I gave the thief the best strategy I could think of and published that number.
+- A person added in the approval app was known to the guards but not to the bank, so a fully signed payment never moved. Only using the app by hand revealed this.
+- In the first test with three guards, the simulated thief was too simple and the result looked better than it is. The thief now uses the best strategy known to the project, and that number is published.
 - The live alarm once counted an ordinary payment on hold as the alarm for an attack. It now counts only the attack itself.
 
 ## Run the checks
@@ -130,4 +130,4 @@ node src/live-check.mjs      # every attack against the running application
 - [CompliX, 23 December 2026](https://www.complix.co.uk/news/mahapay-bank-of-maharashtra-cyber-heist), which summarises police statements reported by Indian newspapers
 - [The420](https://the420.in/bank-of-maharashtra-cyber-heist-4-5-lakh-debit-tmpos/), on how a customer's question uncovered it
 
-I did not find the bank's own stock exchange filing online, so I rely on these reports.
+The bank's own stock exchange filing was not found online, so the project relies on these reports.
